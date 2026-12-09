@@ -1,6 +1,6 @@
 # AI Research Assistant (FastAPI + React + SSE)
 
-A minimal, 1-hour-class-friendly full-stack **Agentic AI** web application.
+A minimal, full-stack **Agentic AI** web application.
 Users submit a research topic, watch 3 AI agents (**Researcher → Analyst → Writer**) execute in real time via **Server-Sent Events (SSE)**, and view the generated **Markdown** report.
 
 ---
@@ -105,4 +105,3 @@ git push -u origin main
    ```
 3. Save changes so Render redeploys, then test the live frontend!
 
-> **Class Tip:** Render's free tier sleeps after ~15 minutes of inactivity. Open `/health` 30 seconds before your live demo to wake the backend up.
