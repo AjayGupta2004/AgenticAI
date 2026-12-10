@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import uuid
+from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
@@ -10,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-load_dotenv()
+load_dotenv(Path(__file__).with_name(".env"))
 
 app = FastAPI(title="AI Research Assistant")
 
@@ -30,34 +31,36 @@ class ResearchRequest(BaseModel):
 
 
 async def ask_llm(role: str, prompt: str) -> str:
-    """Calls OpenAI or Gemini if a key is set; otherwise returns a short demo response."""
-    openai_key = os.getenv("OPENAI_API_KEY")
-    gemini_key = os.getenv("GEMINI_API_KEY")
+    """Calls OpenRouter's free model router if a key is set; otherwise returns a demo response."""
+    openrouter_key = os.getenv("OPENROUTER_API_KEY")
 
     async with httpx.AsyncClient(timeout=60.0) as client:
-        if openai_key:
+        if openrouter_key:
             r = await client.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {openai_key}"},
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {openrouter_key}",
+                    "HTTP-Referer": "http://localhost:5173",
+                    "X-Title": "AI Research Assistant",
+                },
                 json={
-                    "model": "gpt-4o-mini",
+                    "model": "openrouter/free",
                     "messages": [
                         {"role": "system", "content": f"You are a {role}."},
                         {"role": "user", "content": prompt},
                     ],
                 },
             )
-            r.raise_for_status()
-            return r.json()["choices"][0]["message"]["content"]
-
-        if gemini_key:
-            r = await client.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-                params={"key": gemini_key},
-                json={"contents": [{"parts": [{"text": f"Role: {role}\n\n{prompt}"}]}]},
-            )
-            r.raise_for_status()
-            return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            if r.is_error:
+                try:
+                    detail = r.json().get("error", {}).get("message", r.text)
+                except ValueError:
+                    detail = r.text
+                raise RuntimeError(f"OpenRouter API returned HTTP {r.status_code}: {detail[:1000]}")
+            answer = r.json().get("choices", [{}])[0].get("message", {}).get("content")
+            if not answer:
+                raise RuntimeError(f"OpenRouter returned no text for the {role} response.")
+            return answer
 
     await asyncio.sleep(1.2)
     return f"[Demo {role}] Summary for: {prompt[:80]}..."
@@ -82,7 +85,7 @@ async def run_agents(job_id: str, topic: str) -> None:
 
         # 3. Writer Agent
         await send("agent_update", {"id": "writer", "status": "running"})
-        if os.getenv("OPENAI_API_KEY") or os.getenv("GEMINI_API_KEY"):
+        if os.getenv("OPENROUTER_API_KEY"):
             report = await ask_llm(
                 "Report Writer",
                 f"Write a clean Markdown report on '{topic}' using:\n{notes}\n\n{analysis}",
@@ -90,7 +93,7 @@ async def run_agents(job_id: str, topic: str) -> None:
         else:
             report = (
                 f"# {topic}\n\n"
-                f"> *Demo Mode (add `OPENAI_API_KEY` or `GEMINI_API_KEY` in `.env` for live AI)*\n\n"
+                f"> *Demo Mode (add `OPENROUTER_API_KEY` in `backend/.env` for live AI)*\n\n"
                 f"## Key Findings\n- Rapid adoption and innovation in **{topic}**.\n"
                 f"- Multi-agent workflows break complex tasks into Research, Analysis, and Writing.\n\n"
                 f"## Conclusion\n**{topic}** benefits from clear structure and real-time observability."
@@ -98,7 +101,7 @@ async def run_agents(job_id: str, topic: str) -> None:
         await send("agent_update", {"id": "writer", "status": "done"})
         await send("completed", {"report": report})
     except Exception as e:
-        await send("error_event", {"message": str(e)})
+        await send("error_event", {"message": str(e) or "Research failed. Check the backend logs."})
     finally:
         await q.put(None)
 
