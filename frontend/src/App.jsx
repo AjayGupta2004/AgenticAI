@@ -14,10 +14,12 @@ export default function App() {
   const [agents, setAgents] = useState(INITIAL_AGENTS);
   const [report, setReport] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const startResearch = async (topic) => {
     setLoading(true);
     setReport("");
+    setError("");
     setAgents(INITIAL_AGENTS);
 
     try {
@@ -37,11 +39,21 @@ export default function App() {
         sse.close();
       });
 
+      sse.addEventListener("error_event", (e) => {
+        const payload = JSON.parse(e.data);
+        setError(payload.message || "Research failed. Check the backend logs.");
+        setLoading(false);
+        sse.close();
+      });
+
       sse.onerror = () => {
+        setError("Lost connection to the backend while generating the report.");
         setLoading(false);
         sse.close();
       };
-    } catch {
+    } catch (e) {
+      const detail = e.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : e.message || "Could not start research.");
       setLoading(false);
     }
   };
@@ -57,6 +69,11 @@ export default function App() {
           </div>
           <div className="md:col-span-2">
             <ReportView report={report} loading={loading} />
+            {error && (
+              <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                {error}
+              </p>
+            )}
           </div>
         </div>
       </div>
